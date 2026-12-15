@@ -1,0 +1,33 @@
+# Fast ~1-epoch TinyStories prototype config (~135M parameters, ~100M tokens)
+
+architecture_config_path: configs/architecture_135m.yaml
+dataset_directory: data/pretraining
+checkpoint_directory: checkpoints/pretraining_135m_tinystories
+
+# Context & batching (effective batch = 4 * 32 * 1024 = 131,072 tokens per optimizer step)
+sequence_length: 1024
+micro_batch_size: 4
+gradient_accumulation_steps: 32
+
+# ~760 steps = 1 full pass over 100M tokens
+maximum_steps: 760
+learning_rate: 6.0e-4
+minimum_learning_rate: 6.0e-5
+warmup_steps: 75
+weight_decay: 0.1
+adam_beta1: 0.9
+adam_beta2: 0.95
+gradient_clip_norm: 1.0
+
+optimizer_type: adamw_8bit
+model_precision: bfloat16
+use_gradient_checkpointing: true
+
+logging_interval: 1
+evaluation_interval: 100
+evaluation_batches: 20
+checkpoint_interval: 250
+random_seed: 42
+use_tensorboard: true
+use_wandb: false
+wandb_project_name: simplex-slm

@@ -38,23 +38,48 @@ def parse_arguments() -> argparse.Namespace:
     return parser.parse_args()
 
 
+def discover_shards_and_weights(
+    dataset_directory: Path,
+    file_pattern: str,
+    storage_dtype: np.dtype,
+    sequence_length: int,
+) -> tuple[list[Path], np.ndarray, int]:
+    """Recursively find binary shards and weight them proportionally by token count."""
+    bytes_per_token = np.dtype(storage_dtype).itemsize
+    valid_paths: list[Path] = []
+    available_windows: list[int] = []
+    total_tokens = 0
+
+    for shard_path in sorted(dataset_directory.rglob(file_pattern)):
+        token_count = shard_path.stat().st_size // bytes_per_token
+        window_count = token_count - sequence_length - 1
+        if window_count > 0:
+            valid_paths.append(shard_path)
+            available_windows.append(window_count)
+            total_tokens += token_count
+
+    if not valid_paths:
+        return [], np.array([], dtype=np.float64), 0
+
+    weights = np.array(available_windows, dtype=np.float64)
+    weights /= weights.sum()
+    return valid_paths, weights, total_tokens
+
+
 def sample_token_batch(
     shard_paths: list[Path],
+    shard_weights: np.ndarray,
     batch_size: int,
     sequence_length: int,
     device: torch.device,
     random_generator: np.random.Generator,
     storage_dtype: np.dtype,
 ) -> torch.Tensor:
-    """Sample random contiguous token sequences on CPU and transfer cleanly to GPU."""
-    selected_shard = shard_paths[int(random_generator.integers(0, len(shard_paths)))]
+    """Sample random contiguous token sequences proportionally across multiple dataset shards."""
+    selected_index = int(random_generator.choice(len(shard_paths), p=shard_weights))
+    selected_shard = shard_paths[selected_index]
     token_memmap = np.memmap(selected_shard, dtype=storage_dtype, mode="r")
     maximum_start_index = len(token_memmap) - sequence_length - 1
-    if maximum_start_index <= 0:
-        raise ValueError(
-            f"Shard {selected_shard} ({len(token_memmap)} tokens) is shorter than "
-            f"sequence_length + 1 ({sequence_length + 1})."
-        )
 
     start_indices = random_generator.integers(0, maximum_start_index, size=batch_size)
     batch_array = np.stack(
@@ -70,6 +95,7 @@ def sample_token_batch(
 def evaluate_validation_loss(
     model: SmallLanguageModel,
     validation_shards: list[Path],
+    validation_weights: np.ndarray,
     training_config: PretrainingConfiguration,
     device: torch.device,
     autocast_context: object,
@@ -82,6 +108,7 @@ def evaluate_validation_loss(
     for _ in range(training_config.evaluation_batches):
         token_batch = sample_token_batch(
             validation_shards,
+            validation_weights,
             training_config.micro_batch_size,
             training_config.sequence_length,
             device,
@@ -144,12 +171,21 @@ def main() -> None:
     storage_dtype = np.uint16 if model_config.vocabulary_size <= 65535 else np.uint32
 
     dataset_dir = Path(training_config.dataset_directory)
-    training_shards = sorted(dataset_dir.glob("train_*.bin"))
-    validation_shards = sorted(dataset_dir.glob("validation_*.bin"))
+    training_shards, training_weights, total_train_tokens = discover_shards_and_weights(
+        dataset_dir, "train_*.bin", storage_dtype, training_config.sequence_length
+    )
+    validation_shards, validation_weights, total_val_tokens = discover_shards_and_weights(
+        dataset_dir, "validation_*.bin", storage_dtype, training_config.sequence_length
+    )
     if not training_shards:
         raise FileNotFoundError(
-            f"No train_*.bin shards found in {dataset_dir}. Run scripts/prepare_dataset.py first."
+            f"No usable train_*.bin shards found in {dataset_dir}. "
+            "Run scripts/prepare_dataset.py first."
         )
+    print(
+        f"Discovered {total_train_tokens:,} training tokens across {len(training_shards)} shard(s) "
+        f"and {total_val_tokens:,} validation tokens across {len(validation_shards)} shard(s)."
+    )
 
     precision_map = {
         "float32": torch.float32,
@@ -233,6 +269,7 @@ def main() -> None:
         for _ in range(training_config.gradient_accumulation_steps):
             token_batch = sample_token_batch(
                 training_shards,
+                training_weights,
                 training_config.micro_batch_size,
                 training_config.sequence_length,
                 device,
@@ -276,6 +313,7 @@ def main() -> None:
             validation_loss = evaluate_validation_loss(
                 model,
                 validation_shards,
+                validation_weights,
                 training_config,
                 device,
                 autocast_context,

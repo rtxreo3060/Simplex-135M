@@ -26,6 +26,12 @@ def parse_arguments() -> argparse.Namespace:
     parser.add_argument("--text-column", type=str, default="text", help="Column holding document text.")
     parser.add_argument("--encoding", type=str, default="gpt2", help="tiktoken encoding name.")
     parser.add_argument("--output-directory", type=Path, default=Path("data/pretraining"))
+    parser.add_argument(
+        "--dataset-folder",
+        type=str,
+        default=None,
+        help="Subfolder under --output-directory so multiple datasets never overwrite each other.",
+    )
     parser.add_argument("--tokens-per-shard", type=int, default=50_000_000)
     parser.add_argument("--maximum-tokens", type=int, default=200_000_000)
     parser.add_argument(
@@ -53,9 +59,21 @@ def flush_shard(
     return shard_index + 1
 
 
+def derive_dataset_folder_name(dataset_name: str, subset_name: str | None) -> str:
+    safe_dataset = dataset_name.split("/")[-1].replace(" ", "_")
+    if subset_name:
+        safe_subset = subset_name.replace("/", "_").replace(" ", "_")
+        return f"{safe_dataset}__{safe_subset}"
+    return safe_dataset
+
+
 def main() -> None:
     arguments = parse_arguments()
-    arguments.output_directory.mkdir(parents=True, exist_ok=True)
+    folder_name = arguments.dataset_folder or derive_dataset_folder_name(
+        arguments.dataset, arguments.subset
+    )
+    target_directory = arguments.output_directory / folder_name
+    target_directory.mkdir(parents=True, exist_ok=True)
 
     tokenizer_encoding = tiktoken.get_encoding(arguments.encoding)
     end_of_text_token_id = tokenizer_encoding.eot_token
@@ -91,7 +109,7 @@ def main() -> None:
             while len(validation_buffer) >= arguments.tokens_per_shard:
                 validation_shard_index = flush_shard(
                     validation_buffer[: arguments.tokens_per_shard],
-                    arguments.output_directory,
+                    target_directory,
                     "validation",
                     validation_shard_index,
                     storage_dtype,
@@ -102,7 +120,7 @@ def main() -> None:
             while len(training_buffer) >= arguments.tokens_per_shard:
                 training_shard_index = flush_shard(
                     training_buffer[: arguments.tokens_per_shard],
-                    arguments.output_directory,
+                    target_directory,
                     "train",
                     training_shard_index,
                     storage_dtype,
@@ -113,11 +131,11 @@ def main() -> None:
             break
 
     training_shard_index = flush_shard(
-        training_buffer, arguments.output_directory, "train", training_shard_index, storage_dtype
+        training_buffer, target_directory, "train", training_shard_index, storage_dtype
     )
     validation_shard_index = flush_shard(
         validation_buffer,
-        arguments.output_directory,
+        target_directory,
         "validation",
         validation_shard_index,
         storage_dtype,
@@ -126,7 +144,7 @@ def main() -> None:
     print(
         f"Finished tokenizing {total_tokens_written:,} tokens "
         f"({training_shard_index} train shard(s), {validation_shard_index} validation shard(s)) "
-        f"into {arguments.output_directory}."
+        f"into {target_directory}."
     )
 
 
