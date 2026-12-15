@@ -1,0 +1,17 @@
+# Direct Preference Optimization (DPO) Configuration (e.g., UltraFeedback)
+
+model_config: configs/model_135m.yaml
+sft_checkpoint: checkpoints/sft/latest.pt
+dataset_name: HuggingFaceTB/ultrafeedback-binarized-preferences
+dataset_split: train[:20000]
+output_dir: checkpoints/dpo
+
+seq_len: 1024
+micro_batch_size: 2
+gradient_accumulation_steps: 32
+epochs: 1
+learning_rate: 1.0e-6
+beta: 0.5
+dtype: bfloat16
+gradient_checkpointing: true
+seed: 42

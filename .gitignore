@@ -1,0 +1,53 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Distribution / packaging
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Testing & linters
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Jupyter & logs
+.ipynb_checkpoints/
+logs/
+wandb/
+*.log
+events.out.tfevents.*
+
+# Model weights, datasets & large artifacts
+data/
+checkpoints/
+outputs/
+artifacts/
+*.pt
+*.pth
+*.bin
+*.safetensors
+*.gguf
+*.npy
+*.parquet
+*.arrow
+
+# Environment & IDE
+.env
+.env.*
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

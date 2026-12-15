@@ -1,0 +1,31 @@
+# Pre-Training Configuration tuned for a single NVIDIA RTX 3060 (12 GB VRAM)
+
+model_config: configs/model_135m.yaml
+data_dir: data/pretrain
+output_dir: checkpoints/pretrain
+
+# Sequence & batching (effective batch = 4 * 64 * 1024 = 262,144 tokens/step)
+seq_len: 1024
+micro_batch_size: 4
+gradient_accumulation_steps: 64
+
+# Optimization
+max_steps: 10000
+learning_rate: 6.0e-4
+min_learning_rate: 6.0e-5
+warmup_steps: 500
+weight_decay: 0.1
+beta1: 0.9
+beta2: 0.95
+grad_clip: 1.0
+
+# Memory & speed optimizations for 12 GB VRAM
+dtype: bfloat16
+gradient_checkpointing: true
+compile_model: false
+
+# Logging & checkpointing
+log_interval: 10
+eval_interval: 250
+save_interval: 1000
+seed: 42

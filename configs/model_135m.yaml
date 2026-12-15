@@ -1,0 +1,14 @@
+# Simplex-135M Architecture Configuration (~134.5M parameters)
+# Inspired by MobileLLM (deep-and-thin + tied embeddings + GQA) and SmolLM2-135M.
+
+vocab_size: 49152
+hidden_size: 576
+intermediate_size: 1536
+num_hidden_layers: 30
+num_attention_heads: 9
+num_key_value_heads: 3
+max_position_embeddings: 2048
+rms_norm_eps: 1.0e-5
+rope_theta: 10000.0
+tie_word_embeddings: true
+dropout: 0.0
