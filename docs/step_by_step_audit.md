@@ -1,8 +1,9 @@
 # Step-by-Step Build Audit, Software Stack & Hugging Face Datasets (`Simplex-135M`)
 
-**Target Model:** ~125M–150M parameter decoder-only SLM built from scratch in PyTorch  
+**Target Model:** ~135M–850M parameter decoder-only SLM built from scratch in PyTorch (start at ~135M, scale up toward hardware limit)  
 **Tokenizer:** OpenAI open-source `tiktoken` (`gpt2` / `cl100k_base`)  
 **Target Hardware:** Single NVIDIA GeForce RTX 3060 (12 GB VRAM) + Windows 11  
+**Project Deadline:** December 2027  
 **Audit Date:** December 15, 2026
 
 ---
@@ -15,7 +16,7 @@
 | **NVIDIA Driver** | Ready | `621.40` (CUDA UMD `13.5`) |
 | **Disk Space (`C:`)** | Ready | `240.79 GB` free |
 | **Python & Tools** | Ready | `Python 3.12.10`, `uv 0.13.13`, `git`, `winget` |
-| **Virtual Environment (`.venv`)** | Installed | `torch==2.14.1+cu126` (`cuda: True`, `bf16: True`), `tiktoken==0.14.0`, `datasets==5.2.0`, `transformers==5.27.1`, `tokenizers==0.23.3`, `safetensors==0.8.0`, `numpy==2.5.5`, `pyyaml==6.0.5`, `tqdm==4.70.1`, `pytest==9.2.0`, `ruff==0.17.7` |
+| **Virtual Environment (`.venv`)** | Installed | `torch==2.14.1+cu126` (`cuda: True`, `bf16: True`), `tiktoken==0.14.0`, `bitsandbytes==0.51.0` (`AdamW8bit` verified on CUDA), `datasets==5.2.0`, `transformers==5.27.1`, `tokenizers==0.23.3`, `safetensors==0.8.0`, `numpy==2.5.5`, `pyyaml==6.0.5`, `tqdm==4.70.1`, `wandb==0.31.3`, `tensorboard==2.22.0`, `pytest==9.2.0`, `ruff==0.17.7` |
 
 ---
 
@@ -24,11 +25,12 @@
 ### Installed Core Stack (`.venv`)
 1. **PyTorch (`torch==2.14.1+cu126`):** Tensor operations, `bfloat16` mixed precision, `F.scaled_dot_product_attention` (FlashAttention/SDPA backend), `torch.utils.checkpoint` (gradient checkpointing), and `torch.ao.quantization` (INT8 dynamic quantization).
 2. **OpenAI `tiktoken` (`0.14.0`):** Open-source fast BPE tokenizer from OpenAI (`gpt2` = 50,257 tokens; `cl100k_base` = 100,277 tokens).
-3. **Hugging Face Data Stack:** `datasets` + `huggingface-hub` + `pyarrow` for streaming and downloading pre-training, SFT, and DPO corpora.
-4. **Utilities & Dev Tools:** `numpy` (binary uint16/uint32 token shards), `pyyaml`, `tqdm`, `safetensors`, `pytest`, and `ruff`.
+3. **8-Bit Optimizer (`bitsandbytes==0.51.0`):** `AdamW8bit` cuts optimizer states from 8 bytes/param to 2 bytes/param, enabling **~615M–857M** parameter training inside 12 GB VRAM.
+4. **Hugging Face Data Stack:** `datasets` + `huggingface-hub` + `pyarrow` for streaming and downloading pre-training, SFT, and DPO corpora.
+5. **Experiment Tracking:** `tensorboard` (offline local plots) and `wandb` (cloud loss/LR/VRAM curves).
+6. **Utilities & Dev Tools:** `numpy` (binary uint16/uint32 token shards), `pyyaml`, `tqdm`, `safetensors`, `pytest`, and `ruff`.
 
 ### Optional Additions (Install Only If Needed Later)
-- `wandb` — Experiment tracking for training loss & learning rate curves.
 - `lm-evaluation-harness` (`lm_eval`) — Zero-shot academic benchmarks (HellaSwag, PIQA, ARC-Easy, GSM8K).
 - `llama.cpp` + `cmake` + Visual Studio C++ Build Tools — Only needed if exporting weights to `.gguf` (`Q4_K_M`) outside PyTorch.
 
