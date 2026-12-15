@@ -2,8 +2,8 @@
 
 model_config: configs/model_135m.yaml
 sft_checkpoint: checkpoints/sft/latest.pt
-dataset_name: HuggingFaceTB/ultrafeedback-binarized-preferences
-dataset_split: train[:20000]
+dataset_name: HuggingFaceH4/ultrafeedback_binarized
+dataset_split: train_prefs[:20000]
 output_dir: checkpoints/dpo
 
 seq_len: 1024

@@ -73,7 +73,11 @@ def main() -> None:
         model.enable_gradient_checkpointing()
 
     tokenizer = load_tokenizer()
-    raw_ds = load_dataset(cfg["dataset_name"], split=cfg["dataset_split"])
+    raw_ds = load_dataset(
+        cfg["dataset_name"],
+        name=cfg.get("dataset_config"),
+        split=cfg["dataset_split"],
+    )
     dataset = ChatSFTDataset(list(raw_ds), tokenizer, seq_len=cfg["seq_len"])
     loader = DataLoader(
         dataset,

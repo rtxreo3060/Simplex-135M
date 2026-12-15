@@ -38,6 +38,17 @@ def dpo_loss(
     return -F.logsigmoid(beta * (pi_logratios - ref_logratios)).mean()
 
 
+def format_dialogue(value: object) -> str:
+    """Convert HuggingFace chat message lists or plain strings into prompt text."""
+    if isinstance(value, list):
+        return "\n".join(
+            f"<|{m.get('role', 'user')}|>\n{m.get('content', '')}"
+            for m in value
+            if isinstance(m, dict)
+        )
+    return str(value or "")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Align Simplex-135M with Direct Preference Optimization.")
     parser.add_argument("--config", type=Path, default=Path("configs/dpo.yaml"))
@@ -65,7 +76,11 @@ def main() -> None:
         policy.enable_gradient_checkpointing()
 
     tokenizer = load_tokenizer()
-    ds = load_dataset(cfg["dataset_name"], split=cfg["dataset_split"])
+    ds = load_dataset(
+        cfg["dataset_name"],
+        name=cfg.get("dataset_config"),
+        split=cfg["dataset_split"],
+    )
     optimizer = torch.optim.AdamW(policy.parameters(), lr=cfg["learning_rate"])
 
     out_dir = Path(cfg["output_dir"])
@@ -76,8 +91,8 @@ def main() -> None:
     policy.train()
     optimizer.zero_grad(set_to_none=True)
     for step, row in enumerate(tqdm(ds, desc="DPO Alignment")):
-        chosen_text = str(row.get("chosen", ""))
-        rejected_text = str(row.get("rejected", ""))
+        chosen_text = format_dialogue(row.get("chosen"))
+        rejected_text = format_dialogue(row.get("rejected"))
         if not chosen_text or not rejected_text:
             continue
 

@@ -3,6 +3,7 @@
 model_config: configs/model_135m.yaml
 base_checkpoint: checkpoints/pretrain/latest.pt
 dataset_name: HuggingFaceTB/smoltalk
+dataset_config: all
 dataset_split: train[:50000]
 output_dir: checkpoints/sft
 
