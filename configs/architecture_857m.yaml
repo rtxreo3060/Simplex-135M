@@ -1,0 +1,15 @@
+# Maximum RTX 3060 Scaling Architecture (~857.5M parameters)
+# Pushes deeper (32 layers) while staying within 12 GB VRAM using bfloat16 + 8-bit AdamW + chunked cross-entropy.
+
+vocabulary_size: 50304
+hidden_size: 1536
+feed_forward_size: 4096
+number_of_layers: 32
+number_of_query_heads: 24
+number_of_key_value_heads: 4
+maximum_sequence_length: 2048
+rms_norm_epsilon: 1.0e-5
+rope_base_frequency: 10000.0
+tie_embedding_weights: true
+dropout_probability: 0.0
+loss_chunk_size: 256

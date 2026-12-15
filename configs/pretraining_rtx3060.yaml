@@ -1,0 +1,35 @@
+# Pre-training configuration tuned for a single NVIDIA RTX 3060 (12 GB VRAM)
+
+architecture_config_path: configs/architecture_760m.yaml
+dataset_directory: data/pretraining
+checkpoint_directory: checkpoints/pretraining_760m
+
+# Context & batching (effective batch = 1 * 128 * 1024 = 131,072 tokens per optimizer step)
+sequence_length: 1024
+micro_batch_size: 1
+gradient_accumulation_steps: 128
+
+# Optimization (fixed: learning_rate > minimum_learning_rate, stepped once per optimizer update)
+maximum_steps: 20000
+learning_rate: 3.0e-4
+minimum_learning_rate: 3.0e-5
+warmup_steps: 1000
+weight_decay: 0.1
+adam_beta1: 0.9
+adam_beta2: 0.95
+gradient_clip_norm: 1.0
+
+# Memory-saving settings required for 760M+ on 12 GB VRAM
+optimizer_type: adamw_8bit          # "adamw_8bit" (bitsandbytes) or "adamw"
+model_precision: bfloat16           # "bfloat16" (2 bytes/param) or "float32" (4 bytes/param)
+use_gradient_checkpointing: true
+
+# Evaluation, checkpoints, and logging
+logging_interval: 10
+evaluation_interval: 250
+evaluation_batches: 20
+checkpoint_interval: 500
+random_seed: 42
+use_tensorboard: true
+use_wandb: false
+wandb_project_name: simplex-slm
