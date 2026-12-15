@@ -49,26 +49,6 @@ Simplex-135M/
 └── tests/
     └── test_model.py          # Parameter count & forward-pass verification tests
 ```
-
----
-
-## Quickstart
-
-```bash
-# 1. Create and activate a virtual environment
-python -m venv .venv
-# Windows PowerShell:
-.venv\Scripts\Activate.ps1
-# Linux/macOS:
-# source .venv/bin/activate
-
-# 2. Install PyTorch (CUDA 12.x) and project dependencies
-pip install -e ".[dev]"
-
-# 3. Verify model architecture & ~135M parameter count
-pytest
-```
-
 ### Training & Inference Pipeline
 
 1. **Data Preparation:** Tokenize *TinyStories* (fast baseline) or *FineWeb-Edu* into uint16 binary shards (`scripts/prepare_data.py`).
