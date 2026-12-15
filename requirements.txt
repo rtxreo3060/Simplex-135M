@@ -1,0 +1,13 @@
+# Core stack for Simplex-135M (install CUDA torch wheel first: https://download.pytorch.org/whl/cu126)
+torch>=2.3.0
+tiktoken>=0.8.0
+datasets>=2.20.0
+transformers>=4.44.0
+tokenizers>=0.19.0
+huggingface-hub>=0.24.0
+safetensors>=0.4.0
+numpy>=1.26.0
+pyyaml>=6.0.1
+tqdm>=4.66.0
+pytest>=8.0.0
+ruff>=0.6.0
