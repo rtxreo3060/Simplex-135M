@@ -1,82 +1,64 @@
-# Step-by-Step Build Audit, Software Stack & Hugging Face Datasets (`Simplex-135M`)
+# Environment, Datasets, and Build Plan (`Simplex-135M`)
 
-**Target Model:** ~135M–850M parameter decoder-only SLM built from scratch in PyTorch (start at ~135M, scale up toward hardware limit)  
-**Tokenizer:** OpenAI open-source `tiktoken` (`gpt2` / `cl100k_base`)  
-**Target Hardware:** Single NVIDIA GeForce RTX 3060 (12 GB VRAM) + Windows 11  
-**Project Deadline:** December 2027  
-**Audit Date:** December 15, 2026
+Notes on the local machine setup, Hugging Face datasets, and training plan for the **135M** baseline and **857M** RTX 3060 target.
 
----
-
-## 1. Local Machine & Environment Audit (Verified)
-
-| Component | Status | Verified Details |
-| :--- | :--- | :--- |
-| **GPU** | Ready | `NVIDIA GeForce RTX 3060` (12,288 MiB VRAM; ~10.4 GB free at idle) |
-| **NVIDIA Driver** | Ready | `621.40` (CUDA UMD `13.5`) |
-| **Disk Space (`C:`)** | Ready | `240.79 GB` free |
-| **Python & Tools** | Ready | `Python 3.12.10`, `uv 0.13.13`, `git`, `winget` |
-| **Virtual Environment (`.venv`)** | Installed | `torch==2.14.1+cu126` (`cuda: True`, `bf16: True`), `tiktoken==0.14.0`, `bitsandbytes==0.51.0` (`AdamW8bit` verified on CUDA), `datasets==5.2.0`, `transformers==5.27.1`, `tokenizers==0.23.3`, `safetensors==0.8.0`, `numpy==2.5.5`, `pyyaml==6.0.5`, `tqdm==4.70.1`, `wandb==0.31.3`, `tensorboard==2.22.0`, `pytest==9.2.0`, `ruff==0.17.7` |
+- **Hardware:** Single NVIDIA GeForce RTX 3060 (12 GB VRAM) on Windows 11
+- **Inference target:** Native `bfloat16` on CUDA (no CPU/laptop deployment target; optional `bitsandbytes` 4-bit/8-bit GPU comparison for benchmarking)
+- **Tokenizer:** `tiktoken` (`gpt2`, padded to `50,304` vocab)
+- **Timeline:** Capstone deadline December 2027
 
 ---
 
-## 2. Software Stack Breakdown
+## 1. Local Environment
 
-### Installed Core Stack (`.venv`)
-1. **PyTorch (`torch==2.14.1+cu126`):** Tensor operations, `bfloat16` mixed precision, `F.scaled_dot_product_attention` (FlashAttention/SDPA backend), `torch.utils.checkpoint` (gradient checkpointing), and `torch.ao.quantization` (INT8 dynamic quantization).
-2. **OpenAI `tiktoken` (`0.14.0`):** Open-source fast BPE tokenizer from OpenAI (`gpt2` = 50,257 tokens; `cl100k_base` = 100,277 tokens).
-3. **8-Bit Optimizer (`bitsandbytes==0.51.0`):** `AdamW8bit` cuts optimizer states from 8 bytes/param to 2 bytes/param, enabling **~615M–857M** parameter training inside 12 GB VRAM.
-4. **Hugging Face Data Stack:** `datasets` + `huggingface-hub` + `pyarrow` for streaming and downloading pre-training, SFT, and DPO corpora.
-5. **Experiment Tracking:** `tensorboard` (offline local plots) and `wandb` (cloud loss/LR/VRAM curves).
-6. **Utilities & Dev Tools:** `numpy` (binary uint16/uint32 token shards), `pyyaml`, `tqdm`, `safetensors`, `pytest`, and `ruff`.
-
-### Optional Additions (Install Only If Needed Later)
-- `lm-evaluation-harness` (`lm_eval`) — Zero-shot academic benchmarks (HellaSwag, PIQA, ARC-Easy, GSM8K).
-- `llama.cpp` + `cmake` + Visual Studio C++ Build Tools — Only needed if exporting weights to `.gguf` (`Q4_K_M`) outside PyTorch.
-
-### Activate Environment (Windows PowerShell)
-```powershell
-.\.venv\Scripts\Activate.ps1
-```
+- **GPU:** `NVIDIA GeForce RTX 3060` (12,288 MiB VRAM, ~10.4 GB free at idle), driver `621.40`
+- **Python & Tools:** `Python 3.12.10`, `uv 0.13.13`, `git`, `C:` drive (~240 GB free)
+- **Core Packages (`.venv`):**
+  - `torch==2.14.1+cu126` (`bfloat16`, `F.scaled_dot_product_attention`, gradient checkpointing)
+  - `bitsandbytes==0.51.0` (`AdamW8bit` for fitting 857M training inside 12 GB VRAM, plus optional GPU 4-bit/8-bit evals)
+  - `tiktoken==0.14.0`, `datasets==5.2.0`, `transformers==5.27.1`, `tokenizers==0.23.3`, `safetensors==0.8.0`
+  - `numpy==2.5.5`, `pyyaml==6.0.5`, `tqdm==4.70.1`, `tensorboard==2.22.0`, `wandb==0.31.3`, `pytest==9.2.0`, `ruff==0.17.7`
+- **Optional for later benchmarking:** `lm-evaluation-harness` (`lm_eval`) for `HellaSwag`, `PIQA`, and `ARC-Easy`.
 
 ---
 
-## 3. Verified Hugging Face Datasets Roadmap
+## 2. Pre-Training Corpus (~1.064B Train + ~10.86M Val Tokens)
 
-### 3.1 Pre-Training Datasets (Base Model)
+All 6 datasets sit in `data/pretraining/` as `uint16` binary shards (`train_*.bin`, `validation_*.bin`). `discover_shards_and_weights` in `scripts/train_language_model.py` samples from each folder proportionally to its token count.
 
-| Stage | Hugging Face Dataset ID | Config / Subset | Scale & Disk Estimate | License | Role |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **Stage 0 (Smoke Test / Baseline)** | [`roneneldan/TinyStories`](https://huggingface.co/datasets/roneneldan/TinyStories) | `default` (`train`) | ~2.1M short stories (~2 GB raw) | `CDLA-Sharing-1.0` / MIT-style open research | Verify training loop, loss curve, and coherent English in hours |
-| **Stage 1 (Core Pre-Training)** | [`HuggingFaceFW/fineweb-edu`](https://huggingface.co/datasets/HuggingFaceFW/fineweb-edu) | `sample-10BT` | 10B tokens (~20–30 GB parquet; streamable) | `odc-by` | High-purity educational web text for general knowledge |
-| **Stage 2 (Synthetic Textbooks & Code)** | [`HuggingFaceTB/smollm-corpus`](https://huggingface.co/datasets/HuggingFaceTB/smollm-corpus) | `cosmopedia-v2`, `fineweb-edu-dedup`, `python-edu` | Multi-subset corpus (streamable) | `odc-by` / Apache-2.0 | Synthetic explanations + filtered Python code |
-| **Stage 2b (Math & Code Annealing)** | [`HuggingFaceTB/finemath`](https://huggingface.co/datasets/HuggingFaceTB/finemath) & [`HuggingFaceTB/stack-edu`](https://huggingface.co/datasets/HuggingFaceTB/stack-edu) | `finemath-4plus` / language subsets | Tens of billions of tokens (streamable) | `odc-by` | Optional late-stage math and code annealing |
+| Subject | Dataset | Subset / Column | Train Tokens | Share | Notes |
+| :--- | :--- | :--- | ---: | ---: | :--- |
+| General web | [`HuggingFaceFW/fineweb-edu`](https://huggingface.co/datasets/HuggingFaceFW/fineweb-edu) | `sample-10BT` / `text` | `494,941,935` | `46.5%` | Educational web pages (used alone in Stage 1) |
+| Books & papers | [`HuggingFaceFW/finepdfs-edu`](https://huggingface.co/datasets/HuggingFaceFW/finepdfs-edu) | `eng_Latn` / `text` | `148,804,203` | `14.0%` | Longer-form PDFs, manuals, and articles |
+| Textbooks | [`HuggingFaceTB/smollm-corpus`](https://huggingface.co/datasets/HuggingFaceTB/smollm-corpus) | `cosmopedia-v2` / `text` | `148,447,118` | `13.9%` | Synthetic textbook explanations and guides |
+| Python code | [`codeparrot/codeparrot-clean`](https://huggingface.co/datasets/codeparrot/codeparrot-clean) | `default` / `content` | `98,876,852` | `9.3%` | Used instead of `smollm-corpus/python-edu` and `stack-edu`, which only provide Software Heritage `blob_id` metadata without raw code |
+| Simple English | [`roneneldan/TinyStories`](https://huggingface.co/datasets/roneneldan/TinyStories) | `default` / `text` | `98,981,720` | `9.3%` | Used for the Stage 0 smoke test and kept in replay |
+| Math & logic | [`HuggingFaceTB/finemath`](https://huggingface.co/datasets/HuggingFaceTB/finemath) | `finemath-4plus` / `text` | `74,122,189` | `7.0%` | Step-by-step math and reasoning text |
 
-### 3.2 Post-Training Datasets (SFT & DPO Alignment)
-
-| Stage | Hugging Face Dataset ID | Config / Split | Format & Size | Role |
-| :--- | :--- | :--- | :--- | :--- |
-| **SFT (Primary)** | [`HuggingFaceTB/smoltalk`](https://huggingface.co/datasets/HuggingFaceTB/smoltalk) | `name="all"`, `split="train"` | `messages` (`role`, `content`), ~1M+ dialogues | Multi-turn chat, reasoning, coding, and instruction following |
-| **SFT (Lightweight Alt)** | [`tatsu-lab/alpaca`](https://huggingface.co/datasets/tatsu-lab/alpaca) / [`OpenAssistant/oasst1`](https://huggingface.co/datasets/OpenAssistant/oasst1) | `train` | 52K instruction rows / human chat trees | Faster SFT experiments under tight deadlines |
-| **DPO (Alignment)** | [`HuggingFaceH4/ultrafeedback_binarized`](https://huggingface.co/datasets/HuggingFaceH4/ultrafeedback_binarized) | `split="train_prefs"` (`test_prefs` eval) | ~61,135 pairs (`prompt`, `chosen`, `rejected`) | Preference alignment without PPO / reward model overhead |
-| **DPO (Alt)** | [`argilla/ultrafeedback-binarized-preferences`](https://huggingface.co/datasets/argilla/ultrafeedback-binarized-preferences) | `train` | Curated preference pairs | Alternative DPO preference source |
+For the 857M run, this ~1.06B-token pool is enough for an initial pass (~8,100 steps), and can be expanded to 2B+ tokens later if needed.
 
 ---
 
-## 4. Step-by-Step Build Blueprint (From Scratch)
+## 3. Post-Training Datasets
 
-1. **Step 1 — Tokenizer & Binary Data Shards:**
-   - Use `tiktoken` (`gpt2` with `50,257` tokens fits in `uint16`; `cl100k_base` with `100,277` tokens requires `uint32` since `uint16` maxes out at `65,535`).
-   - Stream `roneneldan/TinyStories` or `HuggingFaceFW/fineweb-edu` (`sample-10BT`) and write memmapped binary `.bin` shards.
-2. **Step 2 — Model Architecture (~125M–150M Params in Pure PyTorch):**
-   - Implement `RMSNorm`, Rotary Position Embeddings (`RoPE`), `GroupedQueryAttention` (via `F.scaled_dot_product_attention`), `SwiGLU`, weight-tied embeddings, and gradient checkpointing.
-   - Verify parameter count (~135M) and forward/backward VRAM (<4 GB with `bfloat16`, `batch_size=4`, `seq_len=1024`).
-3. **Step 3 — Pre-Training Loop (RTX 3060 12 GB):**
-   - Train with `torch.amp.autocast("cuda", dtype=torch.bfloat16)`, AdamW (`beta1=0.9, beta2=0.95`), cosine LR warmup/decay, gradient accumulation, validation loss logging, and checkpoint resume.
-   - Start with a 100M–300M token run (~2–6 hours) for fast iteration before scaling.
-4. **Step 4 — Post-Training (SFT + DPO):**
-   - Format chat turns from `HuggingFaceTB/smoltalk` with assistant-only loss masking (`-100` on prompt tokens) for SFT.
-   - Align with DPO on `HuggingFaceH4/ultrafeedback_binarized` (`train_prefs`).
-5. **Step 5 — Quantization, Evaluation & Terminal CLI:**
-   - Quantize weights (e.g., `torch.ao.quantization.quantize_dynamic` to INT8, or export GGUF `Q4_K_M` for `llama.cpp`).
-   - Benchmark Base vs. SFT vs. DPO vs. Quantized on held-out perplexity and build your interactive terminal chat script.
+- **SFT:** [`HuggingFaceTB/smoltalk`](https://huggingface.co/datasets/HuggingFaceTB/smoltalk) (`name="all"`, `split="train"`), capped to ~100K-200K dialogues with `-100` loss masking on non-assistant tokens. (`tatsu-lab/alpaca` works as a quick 52K single-turn sanity check.)
+- **DPO:** [`HuggingFaceH4/ultrafeedback_binarized`](https://huggingface.co/datasets/HuggingFaceH4/ultrafeedback_binarized) (`train_prefs` / `test_prefs`, ~61K preference pairs).
+
+---
+
+## 4. Build Plan
+
+1. **Tokenizer & Shards:** Tokenize into `uint16` `.bin` shards with explicit `<|endoftext|>` boundaries (`scripts/prepare_dataset.py`).
+2. **Model Architecture:** Decoder-only Transformer in [`slm/transformer.py`](../slm/transformer.py) supporting `135M`, `760M`, and `857M` configs, verified by [`tests/test_architecture.py`](../tests/test_architecture.py).
+3. **Pre-Training:**
+   - **135M Stage 0 (`TinyStories`):** 760 steps -> `val_loss 1.7294`, perplexity `5.64`.
+   - **135M Stage 1 (`FineWeb-Edu`):** 3,815 steps -> `val_loss 3.6221`, perplexity `37.41`.
+   - **135M Stage 2 (6-Dataset Replay):** 4,000 steps (`--init-from` Stage 1 `best_model.pt`, `configs/pretraining_135m_stage2_mix.yaml`, `~4.3 GB` VRAM, ~9,500 tok/s without gradient checkpointing).
+   - **857M Flagship:** `configs/pretraining_857m_rtx3060.yaml` (`~8,100` steps, `micro_batch_size: 1`, `gradient_accumulation_steps: 128`, `use_gradient_checkpointing: true`, `AdamW8bit`).
+4. **Full-Parameter SFT & DPO:**
+   - Implement `train_sft.py` for chat formatting and `-100` prompt masking.
+   - Implement `train_dpo.py` with precomputed or CPU-offloaded reference log-probabilities so full-parameter 857M DPO fits in 12 GB VRAM without switching to LoRA.
+5. **Evaluation & Comparison (`135M` vs `857M`):**
+   - Implement `evaluate_model.py` for per-domain validation perplexity, GPU `bfloat16` throughput (`tok/s`), peak VRAM, and checkpoint size across `Base`, `SFT`, and `DPO`.
+   - Run optional `lm-evaluation-harness` (`HellaSwag`, `PIQA`, `ARC-Easy`) and optional `bitsandbytes` 4-bit/8-bit GPU ablation benchmarks.
+   - Update `scripts/generate_text.py` with chat formatting for final `bfloat16` CUDA chat.

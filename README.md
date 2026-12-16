@@ -1,51 +1,83 @@
 # Simplex-135M
 
-A **~125M–150M parameter Small Language Model (SLM)** built, pre-trained, post-trained (SFT + DPO), and quantized from scratch in PyTorch—engineered to train on a **single NVIDIA RTX 3060 (12 GB VRAM)** and run quantized locally in the terminal.
+PyTorch implementation of a decoder-only Small Language Model (SLM) built from scratch for my B.Tech CSE capstone project, targeting single-GPU training and native `bfloat16` CUDA inference on an NVIDIA RTX 3060 (12 GB VRAM).
 
-> Developed as a B.Tech CSE Capstone Project.
-> - Academic literature survey & citations: [`docs/literature_review.md`](docs/literature_review.md)
-> - Step-by-step build audit, software stack & Hugging Face datasets: [`docs/step_by_step_audit.md`](docs/step_by_step_audit.md)
+I am using the **135M** configuration as a fast baseline to test pre-training, evaluation, SFT, and DPO end-to-end before scaling the same codebase and dataset mix up to the **857M** model.
 
----
+- Literature notes and paper links: [`docs/literature_review.md`](docs/literature_review.md)
+- Environment setup, datasets, and build plan: [`docs/step_by_step_audit.md`](docs/step_by_step_audit.md)
 
-## Target Design Specifications (~135M Parameters)
+## Model Configs
 
-Informed by **MobileLLM** (*arXiv:2402.14905*), **MobileLLM-R1** (*arXiv:2509.24945*), and **SmolLM2** (*arXiv:2502.02737*), `Simplex-135M` targets a **deep-and-thin** decoder-only Transformer design:
+All model sizes share the same Transformer implementation in [`slm/transformer.py`](slm/transformer.py) (Pre-RMSNorm, RoPE, Grouped-Query Attention via `scaled_dot_product_attention`, SwiGLU, weight-tied embeddings, and chunked cross-entropy loss) with `tiktoken` (`gpt2`, padded to 50,304 tokens).
 
-| Component | Target Choice | Notes |
-| :--- | :--- | :--- |
-| Architecture | Decoder-only Transformer | Deep-and-thin layout for sub-billion capacity |
-| Attention | Grouped-Query Attention (GQA) + RoPE | Memory-efficient KV cache & positional encoding |
-| Feed-Forward / Norm | SwiGLU + Pre-RMSNorm | Modern Llama/MobileLLM standard |
-| Tokenizer | OpenAI `tiktoken` | Open-source BPE tokenizer (`gpt2` / `cl100k_base`) |
-| Embeddings | Weight-tied input & LM head | Saves ~15–20% parameter budget |
-| Training Precision | `bfloat16` AMP + SDPA + Grad Checkpointing | Fits comfortably within 12 GB VRAM on RTX 3060 |
+| Config | Params | Layers | Hidden | FFN | Heads (Q / KV) | Notes |
+| :--- | :---: | :---: | :---: | :---: | :---: | :--- |
+| [`configs/architecture_135m.yaml`](configs/architecture_135m.yaml) | ~135.2M | 30 | 576 | 1536 | 9 / 3 | Baseline and post-training testbed |
+| [`configs/architecture_760m.yaml`](configs/architecture_760m.yaml) | ~760.0M | 28 | 1536 | 4096 | 24 / 4 | Intermediate scaling config |
+| [`configs/architecture_857m.yaml`](configs/architecture_857m.yaml) | ~857.5M | 32 | 1536 | 4096 | 24 / 4 | Main 12 GB RTX 3060 target |
 
----
+## Setup and Commands
 
-## Academic References
+```powershell
+.\.venv\Scripts\Activate.ps1
+pytest
+```
 
-For full summaries, methodology comparisons, and dataset breakdowns, see [`docs/literature_review.md`](docs/literature_review.md).
+### Dataset preparation
+Tokenizes Hugging Face datasets into memmapped `uint16` `.bin` shards under `data/pretraining/`:
 
-| Paper | Focus | Links |
-| :--- | :--- | :--- |
-| **SmolLM2** (Allal et al., 2025) | 135M–1.7B data-centric pre-training, SFT & DPO | [Google Scholar](https://scholar.google.com/scholar?q=SmolLM2+When+Smol+Goes+Big+2502.02737) · [arXiv](https://arxiv.org/abs/2502.02737) |
-| **MobileLLM** (Liu et al., ICML 2024) | 125M deep-and-thin + tied embeddings + GQA | [Google Scholar](https://scholar.google.com/scholar?q=MobileLLM+Optimizing+Sub-billion+Parameter+Language+Models+2402.14905) · [arXiv](https://arxiv.org/abs/2402.14905) |
-| **MobileLLM-R1** (Zhao et al., ICLR 2026) | 140M/360M/950M open sub-billion reasoning recipe | [Google Scholar](https://scholar.google.com/scholar?q=MobileLLM-R1+Exploring+the+Limits+of+Sub-Billion+Language+Model+Reasoners+2509.24945) · [arXiv](https://arxiv.org/abs/2509.24945) |
-| **TinyLlama** (Zhang et al., 2024) | Open PyTorch Llama-2 pre-training + SlimPajama/Code | [Google Scholar](https://scholar.google.com/scholar?q=TinyLlama+An+Open-Source+Small+Language+Model+2401.02385) · [arXiv](https://arxiv.org/abs/2401.02385) |
-| **TinyStories** (Eldan & Li, 2023) | Synthetic story corpus for small model baselines | [Google Scholar](https://scholar.google.com/scholar?q=TinyStories+How+Small+Can+Language+Models+Be+2305.07759) · [arXiv](https://arxiv.org/abs/2305.07759) |
-| **SLM Survey & Measurements** (Lu et al., 2024) | Survey of 70+ SLMs (100M–5B) & runtime metrics | [Google Scholar](https://scholar.google.com/scholar?q=Small+Language+Models+Survey+Measurements+and+Insights+2409.15790) · [arXiv](https://arxiv.org/abs/2409.15790) |
-| **A Survey of Small Language Models** (Nguyen et al., 2024) | Taxonomy of SLM architectures, pruning & quantization | [Google Scholar](https://scholar.google.com/scholar?q=A+Survey+of+Small+Language+Models+2410.20011) · [arXiv](https://arxiv.org/abs/2410.20011) |
-| **FineWeb & FineWeb-Edu** (Penedo et al., 2024) | Filtered educational web corpus (1.3T tokens) | [Google Scholar](https://scholar.google.com/scholar?q=The+FineWeb+Datasets+Decanting+the+Web+2406.17557) · [arXiv](https://arxiv.org/abs/2406.17557) |
-| **DPO** (Rafailov et al., NeurIPS 2023) | Reward-model-free preference alignment | [Google Scholar](https://scholar.google.com/scholar?q=Direct+Preference+Optimization+Your+Language+Model+is+Secretly+a+Reward+Model+2305.18290) · [arXiv](https://arxiv.org/abs/2305.18290) |
-| **FlashAttention-2** (Dao, 2023) | IO-aware exact attention for low-VRAM training | [Google Scholar](https://scholar.google.com/scholar?q=FlashAttention-2+Faster+Attention+with+Better+Parallelism+2307.08691) · [arXiv](https://arxiv.org/abs/2307.08691) |
-| **QLoRA** (Dettmers et al., 2023) | 4-bit NF4 & memory-efficient fine-tuning | [Google Scholar](https://scholar.google.com/scholar?q=QLoRA+Efficient+Finetuning+of+Quantized+LLMs+2305.14314) · [arXiv](https://arxiv.org/abs/2305.14314) |
-| **AWQ** (Lin et al., MLSys 2024) | Activation-aware low-bit weight quantization | [Google Scholar](https://scholar.google.com/scholar?q=AWQ+Activation-aware+Weight+Quantization+2306.00978) · [arXiv](https://arxiv.org/abs/2306.00978) |
-| **BitNet b1.58** (Ma et al., 2024) | Ternary $\{-1, 0, 1\}$ 1.58-bit LLM quantization | [Google Scholar](https://scholar.google.com/scholar?q=The+Era+of+1-bit+LLMs+2402.17764) · [arXiv](https://arxiv.org/abs/2402.17764) |
-| **BitNet b1.58 2B4T** (Microsoft, 2025) | Native 1.58-bit pre-training technical report | [Google Scholar](https://scholar.google.com/scholar?q=BitNet+b1.58+2B4T+Technical+Report+2504.12285) · [arXiv](https://arxiv.org/abs/2504.12285) |
+```powershell
+python scripts/prepare_dataset.py --dataset HuggingFaceFW/fineweb-edu --subset sample-10BT --streaming --maximum-tokens 500000000
+```
 
----
+### Pre-training
+```powershell
+# 135M TinyStories smoke test (760 steps)
+python scripts/train_language_model.py --config configs/pretraining_tinystories_fast.yaml
+
+# 135M FineWeb-Edu Stage 1 (3,815 steps)
+python scripts/train_language_model.py --config configs/pretraining_135m_fineweb.yaml
+
+# 135M Stage 2 continued pre-training across the 6-dataset mix
+python scripts/train_language_model.py --config configs/pretraining_135m_stage2_mix.yaml --init-from checkpoints/pretraining_135m_fineweb/best_model.pt
+
+# 857M pre-training on RTX 3060 (12 GB)
+python scripts/train_language_model.py --config configs/pretraining_857m_rtx3060.yaml
+```
+
+Add `--resume <checkpoint>/latest_checkpoint.pt` to continue an interrupted run.
+
+### Inference
+Runs natively in `bfloat16` on CUDA using KV caching:
+
+```powershell
+python scripts/generate_text.py --config configs/architecture_135m.yaml --checkpoint checkpoints/pretraining_135m_fineweb/best_model.pt
+```
+
+## Roadmap & Notes
+
+1. **135M Stage 0 (TinyStories):** 760 steps (`val_loss 1.7294`, perplexity `5.64`).
+2. **135M Stage 1 (FineWeb-Edu, 500M tokens):** 3,815 steps (`val_loss 3.6221`, perplexity `37.41`).
+3. **135M Stage 2 (Mixed Replay, ~1.06B token pool):** Continued pre-training across `fineweb-edu`, `finepdfs-edu`, `cosmopedia-v2`, `codeparrot-clean`, `TinyStories`, and `finemath-4plus`.
+4. **Evaluation & Post-Training (135M):** Add per-domain perplexity + GPU throughput evaluation, full-parameter SFT (`SmolTalk` 100K-200K subset with `-100` prompt masking), and memory-efficient DPO (`UltraFeedback` with precomputed/offloaded reference log-probs).
+5. **857M Scaling & Final Benchmarks:** Train [`configs/pretraining_857m_rtx3060.yaml`](configs/pretraining_857m_rtx3060.yaml) for ~8,100 steps (~1.06B tokens, with 2B+ optional later), run the same SFT and DPO pipeline, and compare 135M vs 857M (`Base`, `SFT`, `DPO`, plus optional `bitsandbytes` 4-bit/8-bit GPU ablation and `lm-evaluation-harness` benchmarks).
+
+## References
+
+Paper summaries and links are in [`docs/literature_review.md`](docs/literature_review.md). Key references:
+
+- **SmolLM2** (Allal et al., 2025) - [arXiv:2502.02737](https://arxiv.org/abs/2502.02737)
+- **MobileLLM** (Liu et al., ICML 2024) - [arXiv:2402.14905](https://arxiv.org/abs/2402.14905)
+- **MobileLLM-R1** (Zhao et al., ICLR 2026) - [arXiv:2509.24945](https://arxiv.org/abs/2509.24945)
+- **TinyLlama** (Zhang et al., 2024) - [arXiv:2401.02385](https://arxiv.org/abs/2401.02385)
+- **TinyStories** (Eldan & Li, 2023) - [arXiv:2305.07759](https://arxiv.org/abs/2305.07759)
+- **FineWeb & FineWeb-Edu** (Penedo et al., 2024) - [arXiv:2406.17557](https://arxiv.org/abs/2406.17557)
+- **DPO** (Rafailov et al., NeurIPS 2023) - [arXiv:2305.18290](https://arxiv.org/abs/2305.18290)
+- **FlashAttention-2** (Dao, 2023) - [arXiv:2307.08691](https://arxiv.org/abs/2307.08691)
+- **QLoRA** (Dettmers et al., 2023) - [arXiv:2305.14314](https://arxiv.org/abs/2305.14314)
+- **AWQ** (Lin et al., MLSys 2024) - [arXiv:2306.00978](https://arxiv.org/abs/2306.00978)
 
 ## License
 
-Licensed under the [Apache License 2.0](LICENSE).
+[Apache License 2.0](LICENSE)

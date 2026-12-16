@@ -29,11 +29,18 @@ def parse_arguments() -> argparse.Namespace:
         default=Path("configs/pretraining_rtx3060.yaml"),
         help="Path to pre-training YAML configuration.",
     )
-    parser.add_argument(
+    checkpoint_group = parser.add_mutually_exclusive_group()
+    checkpoint_group.add_argument(
         "--resume",
         type=Path,
         default=None,
-        help="Optional checkpoint file to resume training from.",
+        help="Optional checkpoint file to resume training (restores weights, optimizer, scheduler, and step).",
+    )
+    checkpoint_group.add_argument(
+        "--init-from",
+        type=Path,
+        default=None,
+        help="Optional checkpoint file to initialize model weights only for continued pre-training.",
     )
     return parser.parse_args()
 
@@ -238,6 +245,11 @@ def main() -> None:
         starting_step = int(checkpoint_data["step"])
         best_validation_loss = float(checkpoint_data.get("best_validation_loss", float("inf")))
         print(f"Resumed training from {arguments.resume} at step {starting_step}.")
+    elif arguments.init_from is not None:
+        checkpoint_data = torch.load(arguments.init_from, map_location=device, weights_only=True)
+        state_dict = checkpoint_data.get("model_state_dict", checkpoint_data)
+        model.load_state_dict(state_dict)
+        print(f"Initialized model weights from {arguments.init_from} (fresh Stage 2 schedule at step 0).")
 
     tensorboard_writer = None
     if training_config.use_tensorboard:
@@ -283,7 +295,7 @@ def main() -> None:
             accumulated_loss += float(scaled_loss.detach())
             gradient_scaler.scale(scaled_loss).backward()
 
-        # Fix vs. video script: unscale before gradient clipping, and step scheduler once per optimizer update.
+        # Unscale gradients before clipping, then step the scheduler once per optimizer update.
         gradient_scaler.unscale_(optimizer)
         torch.nn.utils.clip_grad_norm_(model.parameters(), training_config.gradient_clip_norm)
         gradient_scaler.step(optimizer)

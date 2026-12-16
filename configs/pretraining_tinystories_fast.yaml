@@ -1,7 +1,7 @@
 # Fast ~1-epoch TinyStories prototype config (~135M parameters, ~100M tokens)
 
 architecture_config_path: configs/architecture_135m.yaml
-dataset_directory: data/pretraining
+dataset_directory: data/pretraining/TinyStories
 checkpoint_directory: checkpoints/pretraining_135m_tinystories
 
 # Context & batching (effective batch = 4 * 32 * 1024 = 131,072 tokens per optimizer step)

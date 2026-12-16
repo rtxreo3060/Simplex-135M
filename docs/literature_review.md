@@ -1,18 +1,17 @@
-# Academic Literature Review: Pre-Training, Post-Training, and Quantization of ~125M–150M Small Language Models (SLMs)
+# Literature Review: Small Language Models (135M to 857M)
 
-**Project:** `Simplex-135M` (B.Tech CSE Capstone Project)  
-**Target Hardware:** Single NVIDIA RTX 3060 (12 GB VRAM) for training; quantized local terminal inference  
-**Compiled:** December 2026  
+- **Project:** `Simplex-135M` (B.Tech CSE Capstone: `135M` baseline and `857M` RTX 3060 model)
+- **Hardware Target:** Single NVIDIA RTX 3060 (12 GB VRAM) for training and native `bfloat16` CUDA inference
 
 ---
 
-## 1. Executive Summary
+## 1. Summary
 
-Recent research in Natural Language Processing has shifted away from the assumption that capable language models must exceed tens of billions of parameters. Across 2023–2026 literature indexed on Google Scholar and arXiv, **sub-billion Small Language Models (SLMs)** in the **125M–150M parameter regime** (such as **SmolLM2-135M**, **MobileLLM-125M**, and **MobileLLM-R1-140M**) demonstrate strong fluency, instruction following, and basic reasoning when three principles are combined:
+Recent work on sub-billion language models (such as **SmolLM2-135M**, **MobileLLM-125M**, and **MobileLLM-R1-140M**) shows that smaller models can still produce fluent text and follow instructions when paired with three choices:
 
-1. **Data-Centric Curation over Raw Volume:** High-purity educational web corpora (*FineWeb-Edu*), synthetic textbook/story datasets (*TinyStories*, *Cosmopedia*), and filtered math/code subsets (*FineMath*, *Stack-Edu*) dramatically improve sample efficiency compared to unfiltered Common Crawl scrapes.
-2. **Hardware-Aware Architecture ("Deep-and-Thin" + GQA + Tied Embeddings):** Sub-billion models benefit more from deeper networks with narrower hidden dimensions, **Grouped-Query Attention (GQA)**, **SwiGLU** activations, **RMSNorm**, **Rotary Position Embeddings (RoPE)**, and **weight-tied input/output embeddings** than from wide, shallow layouts.
-3. **Lightweight Post-Training & Compression:** **Supervised Fine-Tuning (SFT)** followed by **Direct Preference Optimization (DPO)** aligns base models without reinforcement learning reward-model overhead, while **4-bit/8-bit quantization (INT4/INT8, AWQ, GGUF)** enables fast local terminal inference.
+1. **Filtered educational data:** Curated datasets like *FineWeb-Edu*, *TinyStories*, *Cosmopedia*, and *FineMath* learn much faster per token than unfiltered web scrapes.
+2. **Deep-and-thin decoder layout:** Narrower hidden sizes with more layers, **Grouped-Query Attention (GQA)**, **SwiGLU**, **RMSNorm**, **RoPE**, and tied input/output embeddings use a sub-billion parameter budget efficiently.
+3. **Lightweight alignment:** **SFT** followed by **DPO** improves response quality without training a separate reward model or running PPO.
 
 ---
 
@@ -122,21 +121,22 @@ Recent research in Natural Language Processing has shifted away from the assumpt
 
 ---
 
-## 4. Capstone Engineering Implications for `Simplex-135M` (RTX 3060 12 GB)
+## 4. Design Choices for This Project (RTX 3060 12 GB)
 
-Translating these papers to a **single NVIDIA RTX 3060 (12 GB VRAM)** academic budget yields the following principled design decisions:
+Applying these findings to a single 12 GB RTX 3060 gives the setup used in this repository:
 
-1. **Model Configuration (~135M Parameters):**
-   * Following **MobileLLM** and **MobileLLM-R1-140M**, adopt a **deep-and-thin** Llama-style decoder (`15–18` layers, hidden dim `576`, SwiGLU MLP `2048`, **GQA** with `9` query heads and `3` KV heads, **RoPE**, **RMSNorm**, and **tied input/output embeddings**).
-   * With a ~32k–49k BPE vocabulary, total parameters sit cleanly in the **~125M–145M** target window.
-2. **Compute-Aware Pre-Training Token Budget:**
-   * While industrial runs like SmolLM2-135M over-train to 2T tokens on GPU clusters, single-GPU training should balance **Chinchilla-style scaling** (~20 tokens/parameter $\approx$ **2.7B tokens**) or focused **curated subsets** (e.g., *TinyStories* for rapid architecture validation + *FineWeb-Edu* `sample-10BT` for general knowledge).
-   * Memory optimization: `bfloat16`/`float16` mixed precision (`torch.amp`), **FlashAttention/SDPA**, activation/gradient checkpointing, and gradient accumulation to reach effective batch sizes of 128K–256K tokens per optimizer step within 12 GB VRAM.
-3. **Post-Training Pipeline:**
-   * **Stage 1 (SFT):** Fine-tune on curated conversational/instruction data (e.g., *SmolTalk* subset) in chat-template format.
-   * **Stage 2 (DPO):** Align helpfulness and reduce hallucinations using preference pairs (e.g., *UltraFeedback* subset) with $\beta \approx 0.1\text{–}0.5$.
-4. **Quantization & Local Terminal Deployment:**
-   * Export or quantize the ~270 MB (FP16) checkpoint to **INT8 (~135 MB)** or **INT4 / GGUF Q4_K_M (~80–90 MB)** for real-time local streaming inference in the terminal on CPU or GPU.
+1. **Two model sizes (`135M` baseline and `857M` target):**
+   * The `135M` config uses 30 layers, hidden dim 576, SwiGLU MLP 1536, GQA (9 Q / 3 KV heads), RoPE, RMSNorm, and tied `50,304`-vocab embeddings. It trains fast (~9,500 tok/s) for testing data mixes, SFT, and DPO.
+   * The `857M` config scales to 32 layers, hidden dim 1536, SwiGLU MLP 4096, and GQA (24 Q / 4 KV heads, head dim 64), fitting in 12 GB VRAM with `bfloat16`, `AdamW8bit`, chunked cross-entropy, and gradient checkpointing.
+2. **Pre-training corpus (~1.064B tokens across 6 open datasets):**
+   * Mixes *FineWeb-Edu* (`sample-10BT`, ~46.5%), *FinePDFs-Edu* (`eng_Latn`, ~14.0%), *Cosmopedia-v2* (~13.9%), *CodeParrot-Clean* (~9.3%, used because `Stack-Edu` and `Python-Edu` only publish `blob_id` metadata on Hugging Face), *TinyStories* (~9.3%), and *FineMath-4plus* (~7.0%).
+   * Targets ~1.06B tokens (~8,100 steps at 131K tokens/step) for the initial `857M` run, using `bfloat16` AMP, SDPA, and gradient accumulation.
+3. **Post-training within 12 GB VRAM:**
+   * **SFT:** Full-parameter fine-tuning on 100K-200K *SmolTalk* dialogues with `-100` loss masking on non-assistant tokens.
+   * **DPO:** Full-parameter alignment on *UltraFeedback* (~61K pairs) using precomputed or CPU-offloaded reference log-probabilities so `857M` fits without switching to LoRA.
+4. **Native GPU inference and evaluation:**
+   * Keep final inference in native `bfloat16` on CUDA (~258 MB at `135M`, ~1.7 GB at `857M`) rather than CPU quantization.
+   * Compare `Base`, `SFT`, and `DPO` across per-domain perplexity, GPU `tok/s` and VRAM, optional `lm-evaluation-harness` benchmarks (`HellaSwag`, `PIQA`, `ARC-Easy`), and optional GPU `bitsandbytes` 4-bit/8-bit compression ablations.
 
 ---
 

@@ -9,7 +9,7 @@ sequence_length: 1024
 micro_batch_size: 2
 gradient_accumulation_steps: 64
 
-# Optimization (fixed: learning_rate > minimum_learning_rate, stepped once per optimizer update)
+# Optimization (cosine decay from learning_rate to minimum_learning_rate)
 maximum_steps: 20000
 learning_rate: 3.0e-4
 minimum_learning_rate: 3.0e-5

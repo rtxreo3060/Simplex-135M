@@ -98,7 +98,7 @@ def main() -> None:
         if not document_text:
             continue
 
-        # Fix vs. video script: explicitly append EOT so documents do not bleed together.
+        # Append EOT after each document so samples do not bleed across boundaries.
         token_ids = tokenizer_encoding.encode_ordinary(document_text)
         token_ids.append(end_of_text_token_id)
         total_tokens_written += len(token_ids)
