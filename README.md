@@ -5,9 +5,9 @@ Decoder-only language model written from scratch in PyTorch for single-GPU train
 - Setup, datasets, and build notes: [`docs/step_by_step_audit.md`](docs/step_by_step_audit.md)
 - Literature notes: [`docs/literature_review.md`](docs/literature_review.md)
 
-## Quick Start (`Simplex v1.0-135m`)
+## Quick Start (`Simplex-135m v.0.1.3`)
 
-Download `simplex-135m-dpo.pt` (~258 MB, `bfloat16`) from the [`v1.0-135m` release](https://github.com/rtxreo3060/Simplex-135M/releases/tag/v1.0-135m) and run locally (uses CUDA `bfloat16` if available, otherwise CPU):
+Download `simplex-135m-dpo.pt` (~258 MB, `bfloat16`) from the [latest release (`Simplex-135m v.0.1.3`)](https://github.com/rtxreo3060/Simplex-135M/releases/latest) and run locally (uses CUDA `bfloat16` if available, otherwise CPU):
 
 ```powershell
 git clone https://github.com/rtxreo3060/Simplex-135M.git
