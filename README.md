@@ -5,18 +5,29 @@ Decoder-only language model written from scratch in PyTorch for single-GPU train
 - Setup, datasets, and build notes: [`docs/step_by_step_audit.md`](docs/step_by_step_audit.md)
 - Literature notes: [`docs/literature_review.md`](docs/literature_review.md)
 
-## Quick Start (`Simplex-135m v.0.1.3`)
+## Try It Yourself (`Simplex-135m v.0.1.3`)
 
-Download `simplex-135m-dpo.pt` (~258 MB, `bfloat16`) from the [latest release (`Simplex-135m v.0.1.3`)](https://github.com/rtxreo3060/Simplex-135M/releases/latest) and run locally (uses CUDA `bfloat16` if available, otherwise CPU):
+If you just want to download the trained weights (~258 MB) and chat with it locally, follow these steps (uses your NVIDIA GPU in `bfloat16` if you have one, or falls back to CPU):
 
 ```powershell
+# 1. Clone the repo and create a virtual env
 git clone https://github.com/rtxreo3060/Simplex-135M.git
 cd Simplex-135M
-pip install -r requirements.txt
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1          # on Linux/Mac: source .venv/bin/activate
+
+# 2. Install just what's needed for inference (skip the CUDA index URL if you're on CPU/Mac)
+pip install torch --index-url https://download.pytorch.org/whl/cu126
+pip install tiktoken pyyaml
+
+# 3. Grab the DPO checkpoint from the release page
+curl.exe -L -o simplex-135m-dpo.pt https://github.com/rtxreo3060/Simplex-135M/releases/download/v1.0-135m/simplex-135m-dpo.pt
+
+# 4. Run interactive chat
 python scripts/generate_text.py --config configs/architecture_135m.yaml --checkpoint simplex-135m-dpo.pt --chat
 ```
 
-Type `reset` in `--chat` mode to clear previous turns before switching topics.
+You can also download `simplex-135m-dpo.pt` straight from the [latest release](https://github.com/rtxreo3060/Simplex-135M/releases/latest) in your browser and put it in the repo folder. Inside chat, type `reset` when switching to a new topic so older turns don't carry over, and `quit` to exit. (If you plan to run training or tests too, run `pip install -r requirements.txt` instead of step 2.)
 
 ## Architecture Configs
 
