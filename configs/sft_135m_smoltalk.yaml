@@ -1,0 +1,35 @@
+# Supervised Fine-Tuning (SFT) on SmolTalk for the 135M Stage 2 base model.
+# Uses 100K multi-turn dialogues for 2 epochs (~3,125 optimizer steps).
+
+architecture_config_path: configs/architecture_135m.yaml
+init_checkpoint_path: checkpoints/pretraining_135m_stage2_mix/latest_checkpoint.pt
+checkpoint_directory: checkpoints/sft_135m_smoltalk
+cache_directory: data/sft
+
+dataset_name: HuggingFaceTB/smoltalk
+dataset_subset: all
+encoding: gpt2
+maximum_sequence_length: 1024
+max_train_examples: 100000
+max_eval_examples: 2000
+
+micro_batch_size: 4
+gradient_accumulation_steps: 16
+epochs: 2
+learning_rate: 2.0e-4
+minimum_learning_rate: 1.0e-5
+warmup_ratio: 0.05
+weight_decay: 0.01
+adam_beta1: 0.9
+adam_beta2: 0.95
+gradient_clip_norm: 1.0
+
+optimizer_type: adamw_8bit
+model_precision: bfloat16
+use_gradient_checkpointing: false
+
+logging_interval: 5
+evaluation_interval: 200
+checkpoint_interval: 500
+random_seed: 42
+use_tensorboard: true

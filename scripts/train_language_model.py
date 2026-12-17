@@ -6,7 +6,6 @@ import argparse
 import math
 import sys
 import time
-from contextlib import nullcontext
 from pathlib import Path
 
 import numpy as np
@@ -18,6 +17,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from slm.configuration import LanguageModelConfiguration, PretrainingConfiguration
+from slm.training import build_optimizer, resolve_precision_context
 from slm.transformer import SmallLanguageModel
 
 
@@ -129,43 +129,6 @@ def evaluate_validation_loss(
     return sum(losses) / max(1, len(losses))
 
 
-def build_optimizer(
-    model: SmallLanguageModel,
-    training_config: PretrainingConfiguration,
-) -> torch.optim.Optimizer:
-    """Create AdamW or 8-bit AdamW with weight decay excluded from 1D normalization weights."""
-    decayed_parameters = [
-        parameter
-        for parameter in model.parameters()
-        if parameter.requires_grad and parameter.dim() >= 2
-    ]
-    non_decayed_parameters = [
-        parameter
-        for parameter in model.parameters()
-        if parameter.requires_grad and parameter.dim() < 2
-    ]
-    parameter_groups = [
-        {"params": decayed_parameters, "weight_decay": training_config.weight_decay},
-        {"params": non_decayed_parameters, "weight_decay": 0.0},
-    ]
-
-    if training_config.optimizer_type == "adamw_8bit":
-        import bitsandbytes as bnb
-
-        return bnb.optim.AdamW8bit(
-            parameter_groups,
-            lr=training_config.learning_rate,
-            betas=(training_config.adam_beta1, training_config.adam_beta2),
-        )
-    if training_config.optimizer_type == "adamw":
-        return torch.optim.AdamW(
-            parameter_groups,
-            lr=training_config.learning_rate,
-            betas=(training_config.adam_beta1, training_config.adam_beta2),
-        )
-    raise ValueError(f"Unsupported optimizer_type: {training_config.optimizer_type}")
-
-
 def main() -> None:
     arguments = parse_arguments()
     training_config = PretrainingConfiguration.from_yaml(arguments.config)
@@ -194,12 +157,9 @@ def main() -> None:
         f"and {total_val_tokens:,} validation tokens across {len(validation_shards)} shard(s)."
     )
 
-    precision_map = {
-        "float32": torch.float32,
-        "bfloat16": torch.bfloat16,
-        "float16": torch.float16,
-    }
-    compute_dtype = precision_map[training_config.model_precision]
+    compute_dtype, gradient_scaler, autocast_context = resolve_precision_context(
+        training_config.model_precision, device
+    )
     model = SmallLanguageModel(model_config).to(device=device, dtype=compute_dtype)
     if training_config.use_gradient_checkpointing:
         model.enable_gradient_checkpointing()
@@ -209,7 +169,14 @@ def main() -> None:
         f"({training_config.model_precision}, optimizer={training_config.optimizer_type})."
     )
 
-    optimizer = build_optimizer(model, training_config)
+    optimizer = build_optimizer(
+        model,
+        training_config.optimizer_type,
+        training_config.learning_rate,
+        training_config.weight_decay,
+        training_config.adam_beta1,
+        training_config.adam_beta2,
+    )
     warmup_scheduler = LinearLR(
         optimizer, start_factor=0.05, total_iters=max(1, training_config.warmup_steps)
     )
@@ -222,14 +189,6 @@ def main() -> None:
         optimizer,
         schedulers=[warmup_scheduler, cosine_scheduler],
         milestones=[training_config.warmup_steps],
-    )
-
-    use_grad_scaler = device.type == "cuda" and compute_dtype == torch.float16
-    gradient_scaler = torch.amp.GradScaler("cuda", enabled=use_grad_scaler)
-    autocast_context = (
-        nullcontext()
-        if device.type == "cpu"
-        else torch.amp.autocast(device_type="cuda", dtype=compute_dtype)
     )
 
     checkpoint_dir = Path(training_config.checkpoint_directory)

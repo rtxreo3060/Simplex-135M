@@ -212,6 +212,23 @@ def _chunk_cross_entropy_step(
     )
 
 
+def _chunk_per_token_log_probs_step(
+    hidden_chunk: torch.Tensor,
+    target_chunk: torch.Tensor,
+    head_weight: torch.Tensor,
+) -> torch.Tensor:
+    """Compute per-token log-probabilities for shape (batch, chunk) with -100 masked to 0."""
+    batch_size, chunk_len, _ = hidden_chunk.shape
+    chunk_logits = functional.linear(hidden_chunk, head_weight)
+    nll = functional.cross_entropy(
+        chunk_logits.float().reshape(-1, chunk_logits.size(-1)),
+        target_chunk.reshape(-1),
+        ignore_index=-100,
+        reduction="none",
+    ).reshape(batch_size, chunk_len)
+    return -nll
+
+
 class SmallLanguageModel(nn.Module):
     """Scalable decoder-only Transformer supporting 135M to 857M+ parameters on 12 GB VRAM."""
 
@@ -355,6 +372,58 @@ class SmallLanguageModel(nn.Module):
         logits = self.language_model_head(hidden_states[:, [-1], :])
         return {"logits": logits, "loss": None, "past_key_values": next_key_values}
 
+    def compute_sequence_log_probabilities(
+        self,
+        input_token_ids: torch.Tensor,
+        target_token_ids: torch.Tensor,
+    ) -> torch.Tensor:
+        """Compute summed log-probabilities per sequence over non-(-100) target tokens."""
+        _, sequence_length = input_token_ids.shape
+        if sequence_length > self.configuration.maximum_sequence_length:
+            raise ValueError(
+                f"Sequence length ({sequence_length}) exceeds maximum_sequence_length "
+                f"({self.configuration.maximum_sequence_length})."
+            )
+        cosine_slice = self.rotary_cosine_table[:sequence_length]
+        sine_slice = self.rotary_sine_table[:sequence_length]
+        hidden_states = self.token_embedding(input_token_ids)
+
+        for block in self.decoder_blocks:
+            if self.training and self.use_gradient_checkpointing:
+                hidden_states, _ = checkpoint(
+                    block, hidden_states, cosine_slice, sine_slice, None, use_reentrant=False
+                )
+            else:
+                hidden_states, _ = block(hidden_states, cosine_slice, sine_slice)
+
+        hidden_states = self.final_norm(hidden_states)
+        shifted_states = hidden_states[:, :-1, :].contiguous()
+        shifted_targets = target_token_ids[:, 1:].contiguous()
+
+        chunk_size = self.configuration.loss_chunk_size
+        if chunk_size <= 0:
+            chunk_size = shifted_states.size(1)
+
+        sequence_logps = shifted_states.new_zeros((shifted_states.size(0),), dtype=torch.float32)
+        for start in range(0, shifted_states.size(1), chunk_size):
+            end = start + chunk_size
+            hidden_chunk = shifted_states[:, start:end, :]
+            target_chunk = shifted_targets[:, start:end]
+            if self.training:
+                chunk_logps = checkpoint(
+                    _chunk_per_token_log_probs_step,
+                    hidden_chunk,
+                    target_chunk,
+                    self.language_model_head.weight,
+                    use_reentrant=False,
+                )
+            else:
+                chunk_logps = _chunk_per_token_log_probs_step(
+                    hidden_chunk, target_chunk, self.language_model_head.weight
+                )
+            sequence_logps = sequence_logps + chunk_logps.sum(dim=1)
+        return sequence_logps
+
     @torch.inference_mode()
     def generate(
         self,
@@ -363,6 +432,7 @@ class SmallLanguageModel(nn.Module):
         temperature: float = 0.8,
         top_k: int = 40,
         end_of_sequence_token_id: int | None = None,
+        repetition_penalty: float = 1.0,
     ) -> torch.Tensor:
         """Autoregressively sample new tokens using KV caching."""
         self.eval()
@@ -376,6 +446,17 @@ class SmallLanguageModel(nn.Module):
             outputs = self(current_tokens, past_key_values=past_key_values, use_cache=True)
             past_key_values = outputs["past_key_values"]
             next_token_logits = outputs["logits"][:, -1, :].float()
+
+            if repetition_penalty != 1.0:
+                for batch_idx in range(generated_sequence.size(0)):
+                    seen_tokens = torch.unique(generated_sequence[batch_idx])
+                    token_logits = next_token_logits[batch_idx, seen_tokens]
+                    penalized = torch.where(
+                        token_logits < 0,
+                        token_logits * repetition_penalty,
+                        token_logits / repetition_penalty,
+                    )
+                    next_token_logits[batch_idx, seen_tokens] = penalized
 
             if temperature <= 0.0:
                 next_token = torch.argmax(next_token_logits, dim=-1, keepdim=True)

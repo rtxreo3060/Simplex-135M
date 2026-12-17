@@ -10,11 +10,11 @@ architecture_config_path: configs/architecture_857m.yaml
 dataset_directory: data/pretraining
 checkpoint_directory: checkpoints/pretraining_857m_mix
 
-# Context & batching (effective batch = 1 * 128 * 1024 = 131,072 tokens per optimizer step).
-# micro_batch_size: 2 with gradient_accumulation_steps: 64 may fit if no other apps use VRAM.
+# Context & batching (effective batch = 2 * 64 * 1024 = 131,072 tokens per optimizer step).
+# Verified on RTX 3060 12 GB at ~5.37 GB peak VRAM and ~2,082 tok/s.
 sequence_length: 1024
-micro_batch_size: 1
-gradient_accumulation_steps: 128
+micro_batch_size: 2
+gradient_accumulation_steps: 64
 
 # ~8,100 steps = ~1.06B tokens (~1 pass over the mixed corpus; 2B+ tokens optional later)
 maximum_steps: 8100

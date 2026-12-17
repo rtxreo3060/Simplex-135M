@@ -1,0 +1,37 @@
+# Direct Preference Optimization (DPO) on UltraFeedback for 135M SFT.
+# Uses precomputed frozen reference log-probabilities so only one model stays in VRAM.
+
+architecture_config_path: configs/architecture_135m.yaml
+init_checkpoint_path: checkpoints/sft_135m_smoltalk/best_model.pt
+checkpoint_directory: checkpoints/dpo_135m_ultrafeedback
+cache_directory: data/dpo
+
+dataset_name: HuggingFaceH4/ultrafeedback_binarized
+train_split: train_prefs
+eval_split: test_prefs
+encoding: gpt2
+maximum_sequence_length: 1024
+max_train_examples: 60000
+max_eval_examples: 2000
+
+micro_batch_size: 2
+gradient_accumulation_steps: 16
+epochs: 1
+beta: 0.2
+learning_rate: 5.0e-6
+minimum_learning_rate: 5.0e-7
+warmup_ratio: 0.1
+weight_decay: 0.0
+adam_beta1: 0.9
+adam_beta2: 0.95
+gradient_clip_norm: 1.0
+
+optimizer_type: adamw_8bit
+model_precision: bfloat16
+use_gradient_checkpointing: false
+
+logging_interval: 10
+evaluation_interval: 200
+checkpoint_interval: 500
+random_seed: 42
+use_tensorboard: true

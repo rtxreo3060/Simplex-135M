@@ -17,6 +17,21 @@ All model sizes share the same Transformer implementation in [`slm/transformer.p
 | [`configs/architecture_760m.yaml`](configs/architecture_760m.yaml) | ~760.0M | 28 | 1536 | 4096 | 24 / 4 | Intermediate scaling config |
 | [`configs/architecture_857m.yaml`](configs/architecture_857m.yaml) | ~857.5M | 32 | 1536 | 4096 | 24 / 4 | Main 12 GB RTX 3060 target |
 
+## Try Simplex-135M (`v1.4.1`)
+
+Download the `v1.4.1` DPO checkpoint (`~258 MB`, `bfloat16`) from [GitHub Releases](https://github.com/rtxreo3060/Simplex-135M/releases/tag/v1.4.1) and chat locally (works on CUDA GPU in `bfloat16`, or falls back to CPU):
+
+```powershell
+git clone https://github.com/rtxreo3060/Simplex-135M.git
+cd Simplex-135M
+pip install -r requirements.txt
+
+# Download simplex-135m-v1.4.1-dpo.pt from the v1.4.1 release page, then run:
+python scripts/generate_text.py --config configs/architecture_135m.yaml --checkpoint simplex-135m-v1.4.1-dpo.pt --chat
+```
+
+*(Note: `135M` is a small baseline trained on ~1.1B tokens, so it handles grammar, simple Python, and short Q&A well, while trivia/arithmetic accuracy improves once we scale to `857M`. Type `reset` between unrelated questions in `--chat` mode to clear conversation history.)*
+
 ## Setup and Commands
 
 ```powershell
@@ -48,20 +63,34 @@ python scripts/train_language_model.py --config configs/pretraining_857m_rtx3060
 
 Add `--resume <checkpoint>/latest_checkpoint.pt` to continue an interrupted run.
 
-### Inference
-Runs natively in `bfloat16` on CUDA using KV caching:
-
+### Post-training and evaluation
 ```powershell
-python scripts/generate_text.py --config configs/architecture_135m.yaml --checkpoint checkpoints/pretraining_135m_fineweb/best_model.pt
+# SFT on SmolTalk (100K dialogues, 2 epochs)
+python scripts/train_sft.py --config configs/sft_135m_smoltalk.yaml
+
+# DPO on UltraFeedback (60K pairs, precomputed reference log-probs)
+python scripts/train_dpo.py --config configs/dpo_135m_ultrafeedback.yaml
+
+# Deterministic per-domain perplexity + GPU throughput eval
+python scripts/evaluate_model.py --config configs/architecture_135m.yaml --checkpoint checkpoints/dpo_135m_ultrafeedback/best_model.pt
 ```
 
-## Roadmap & Notes
+### Inference
+Runs natively in `bfloat16` on CUDA using KV caching (supports `--chat` for multi-turn dialogue):
+
+```powershell
+python scripts/generate_text.py --config configs/architecture_135m.yaml --checkpoint checkpoints/dpo_135m_ultrafeedback/best_model.pt --chat
+```
+
+## Roadmap & Results
 
 1. **135M Stage 0 (TinyStories):** 760 steps (`val_loss 1.7294`, perplexity `5.64`).
 2. **135M Stage 1 (FineWeb-Edu, 500M tokens):** 3,815 steps (`val_loss 3.6221`, perplexity `37.41`).
-3. **135M Stage 2 (Mixed Replay, ~1.06B token pool):** Continued pre-training across `fineweb-edu`, `finepdfs-edu`, `cosmopedia-v2`, `codeparrot-clean`, `TinyStories`, and `finemath-4plus`.
-4. **Evaluation & Post-Training (135M):** Add per-domain perplexity + GPU throughput evaluation, full-parameter SFT (`SmolTalk` 100K-200K subset with `-100` prompt masking), and memory-efficient DPO (`UltraFeedback` with precomputed/offloaded reference log-probs).
-5. **857M Scaling & Final Benchmarks:** Train [`configs/pretraining_857m_rtx3060.yaml`](configs/pretraining_857m_rtx3060.yaml) for ~8,100 steps (~1.06B tokens, with 2B+ optional later), run the same SFT and DPO pipeline, and compare 135M vs 857M (`Base`, `SFT`, `DPO`, plus optional `bitsandbytes` 4-bit/8-bit GPU ablation and `lm-evaluation-harness` benchmarks).
+3. **135M Stage 2 (Mixed Replay, ~1.06B token pool):** 4,000 steps across all 6 datasets (`macro val_loss 2.7438`, macro perplexity `15.55`; `codeparrot-clean` PPL `4.60`).
+4. **135M Post-Training (SFT + DPO):**
+   - SFT (`SmolTalk`, 3,125 steps): `val_loss 1.9184`, perplexity `6.81`.
+   - DPO (`UltraFeedback`, 1,863 steps): `best_val_loss 0.6604`, `60.7%` preference accuracy (`~29 tok/s`, `~534 MB` VRAM).
+5. **857M Scaling & Final Benchmarks:** Train [`configs/pretraining_857m_rtx3060.yaml`](configs/pretraining_857m_rtx3060.yaml) (`micro_batch_size: 2`, benchmarked at `5.37 GB` VRAM and `2,082 tok/s` on RTX 3060) for ~8,100 steps (~1.06B tokens, with 2B+ optional later), run the same SFT and DPO pipeline, and compare 135M vs 857M (`Base`, `SFT`, `DPO`, plus optional `bitsandbytes` 4-bit/8-bit GPU ablation and `lm-evaluation-harness` benchmarks).
 
 ## References
 

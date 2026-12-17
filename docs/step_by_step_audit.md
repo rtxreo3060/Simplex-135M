@@ -53,12 +53,12 @@ For the 857M run, this ~1.06B-token pool is enough for an initial pass (~8,100 s
 3. **Pre-Training:**
    - **135M Stage 0 (`TinyStories`):** 760 steps -> `val_loss 1.7294`, perplexity `5.64`.
    - **135M Stage 1 (`FineWeb-Edu`):** 3,815 steps -> `val_loss 3.6221`, perplexity `37.41`.
-   - **135M Stage 2 (6-Dataset Replay):** 4,000 steps (`--init-from` Stage 1 `best_model.pt`, `configs/pretraining_135m_stage2_mix.yaml`, `~4.3 GB` VRAM, ~9,500 tok/s without gradient checkpointing).
-   - **857M Flagship:** `configs/pretraining_857m_rtx3060.yaml` (`~8,100` steps, `micro_batch_size: 1`, `gradient_accumulation_steps: 128`, `use_gradient_checkpointing: true`, `AdamW8bit`).
+   - **135M Stage 2 (6-Dataset Replay):** 4,000 steps (`--init-from` Stage 1 `best_model.pt`, `configs/pretraining_135m_stage2_mix.yaml`, `~4.3 GB` VRAM, ~9,500 tok/s without gradient checkpointing) -> `macro val_loss 2.7438`, macro PPL `15.55` (`codeparrot-clean` PPL `4.60`).
+   - **857M Flagship:** `configs/pretraining_857m_rtx3060.yaml` (`~8,100` steps, `micro_batch_size: 2`, `gradient_accumulation_steps: 64`, `use_gradient_checkpointing: true`, `AdamW8bit`, benchmarked at `5.37 GB` VRAM and `2,082 tok/s`).
 4. **Full-Parameter SFT & DPO:**
-   - Implement `train_sft.py` for chat formatting and `-100` prompt masking.
-   - Implement `train_dpo.py` with precomputed or CPU-offloaded reference log-probabilities so full-parameter 857M DPO fits in 12 GB VRAM without switching to LoRA.
+   - `scripts/train_sft.py`: `100K` `SmolTalk` dialogues, 2 epochs (3,125 steps on 135M -> `val_loss 1.9184`, PPL `6.81`).
+   - `scripts/train_dpo.py`: `60K` `UltraFeedback` pairs with precomputed reference log-probs so full-parameter 857M DPO also fits in 12 GB VRAM (1,863 steps on 135M -> `best_val_loss 0.6604`, `60.7%` preference accuracy).
 5. **Evaluation & Comparison (`135M` vs `857M`):**
-   - Implement `evaluate_model.py` for per-domain validation perplexity, GPU `bfloat16` throughput (`tok/s`), peak VRAM, and checkpoint size across `Base`, `SFT`, and `DPO`.
-   - Run optional `lm-evaluation-harness` (`HellaSwag`, `PIQA`, `ARC-Easy`) and optional `bitsandbytes` 4-bit/8-bit GPU ablation benchmarks.
-   - Update `scripts/generate_text.py` with chat formatting for final `bfloat16` CUDA chat.
+   - `scripts/evaluate_model.py`: deterministic per-domain validation perplexity, GPU `bfloat16` throughput (`tok/s`), peak VRAM, and checkpoint size across `Base`, `SFT`, and `DPO` (`135M` baseline results saved in `outputs/eval_135m_post_training.json`).
+   - Next: run optional `lm-evaluation-harness` (`HellaSwag`, `PIQA`, `ARC-Easy`) and optional `bitsandbytes` 4-bit/8-bit GPU ablation benchmarks, then scale to `857M`.
+   - `scripts/generate_text.py`: updated with `--chat` multi-turn formatting and `--repetition-penalty` for `bfloat16` CUDA chat.
