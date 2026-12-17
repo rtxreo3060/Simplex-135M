@@ -17,17 +17,21 @@ All model sizes share the same Transformer implementation in [`slm/transformer.p
 | [`configs/architecture_760m.yaml`](configs/architecture_760m.yaml) | ~760.0M | 28 | 1536 | 4096 | 24 / 4 | Intermediate scaling config |
 | [`configs/architecture_857m.yaml`](configs/architecture_857m.yaml) | ~857.5M | 32 | 1536 | 4096 | 24 / 4 | Main 12 GB RTX 3060 target |
 
-## Try Simplex-135M (`v1.4.1`)
+## Try Simplex-135M (`v1.0-135m`)
 
-Download the `v1.4.1` DPO checkpoint (`~258 MB`, `bfloat16`) from [GitHub Releases](https://github.com/rtxreo3060/Simplex-135M/releases/tag/v1.4.1) and chat locally (works on CUDA GPU in `bfloat16`, or falls back to CPU):
+Download the `v1.0-135m` weights (`~258 MB` each, `bfloat16`) from [GitHub Releases](https://github.com/rtxreo3060/Simplex-135M/releases/tag/v1.0-135m) and run locally (CUDA GPU in `bfloat16`, or CPU fallback):
+
+- `simplex-135m-dpo.pt` — aligned chat model (recommended for `--chat`)
+- `simplex-135m-sft.pt` — supervised fine-tuned chat model
+- `simplex-135m-base.pt` — Stage 2 pre-trained base model (text completion)
 
 ```powershell
 git clone https://github.com/rtxreo3060/Simplex-135M.git
 cd Simplex-135M
 pip install -r requirements.txt
 
-# Download simplex-135m-v1.4.1-dpo.pt from the v1.4.1 release page, then run:
-python scripts/generate_text.py --config configs/architecture_135m.yaml --checkpoint simplex-135m-v1.4.1-dpo.pt --chat
+# Download simplex-135m-dpo.pt from the v1.0-135m release page, then run:
+python scripts/generate_text.py --config configs/architecture_135m.yaml --checkpoint simplex-135m-dpo.pt --chat
 ```
 
 *(Note: `135M` is a small baseline trained on ~1.1B tokens, so it handles grammar, simple Python, and short Q&A well, while trivia/arithmetic accuracy improves once we scale to `857M`. Type `reset` between unrelated questions in `--chat` mode to clear conversation history.)*
