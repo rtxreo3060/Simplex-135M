@@ -3,6 +3,7 @@
 Decoder-only language model written from scratch in PyTorch for single-GPU training and `bfloat16` CUDA inference on an RTX 3060 (12 GB VRAM). Built as a B.Tech CSE capstone project, starting with a `135M` baseline and scaling the same code and dataset mix up to `857M`.
 
 - Setup, datasets, and build notes: [`docs/step_by_step_audit.md`](docs/step_by_step_audit.md)
+- Release download & run guide: [`docs/run_release_guide.md`](docs/run_release_guide.md)
 - Literature notes: [`docs/literature_review.md`](docs/literature_review.md)
 
 ## Try It Yourself (`Simplex-135m v.0.1.3`)
@@ -27,7 +28,7 @@ curl.exe -L -o simplex-135m-dpo.pt https://github.com/rtxreo3060/Simplex-135M/re
 python scripts/generate_text.py --config configs/architecture_135m.yaml --checkpoint simplex-135m-dpo.pt --chat
 ```
 
-You can also download `simplex-135m-dpo.pt` straight from the [latest release](https://github.com/rtxreo3060/Simplex-135M/releases/latest) in your browser and put it in the repo folder. Inside chat, type `reset` when switching to a new topic so older turns don't carry over, and `quit` to exit. (If you plan to run training or tests too, run `pip install -r requirements.txt` instead of step 2.)
+You can also download `simplex-135m-dpo.pt` straight from the [latest release](https://github.com/rtxreo3060/Simplex-135M/releases/latest) in your browser and put it in the repo folder. Inside chat, type `reset` when switching to a new topic so older turns don't carry over, and `quit` to exit. (If you plan to run training or tests too, run `pip install -r requirements.txt` instead of step 2.) For macOS/Linux commands, single-prompt mode, flag reference, and troubleshooting, see [`docs/run_release_guide.md`](docs/run_release_guide.md).
 
 ## Architecture Configs
 
